@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>AR-Traccia 4.2</title>
+<title>AR-Traccia 4.3</title>
 <script async src="https://docs.opencv.org/4.x/opencv.js"></script>
 
 <style>
@@ -34,57 +34,67 @@ body.immersive #menuFloat{display:block}
 
 <body>
 <div id="screen">
- <video id="video" autoplay muted playsinline></video>
- <canvas id="view"></canvas>
+<video id="video" autoplay muted playsinline></video>
+<canvas id="view"></canvas>
 </div>
 
 <button id="menuFloat" onclick="exitImmersive()">☰ MENU</button>
 
 <header>
- <h2>AR-TRACCIA 4.2</h2>
- <div id="status">Caricamento OpenCV...</div>
+<h2>AR-TRACCIA 4.3</h2>
+<div id="status">Caricamento OpenCV...</div>
 </header>
 
 <div id="panel">
- <div class="row">
-  <label class="upload" for="drawing">🎨 CARICA DISEGNO</label>
-  <input id="drawing" type="file" accept="image/*">
- </div>
 
- <div class="row">
-  <button onclick="startCamera()">▶ FOTOCAMERA</button>
-  <button id="calibrate" onclick="calibrate()">🎯 CALIBRA</button>
-  <button id="stop" onclick="freezeTracking()">■ STOP DISEGNO</button>
-  <button id="resume" onclick="resumeTracking()">▶ RIPRENDI</button>
-  <button onclick="fullscreen()">⛶ SCHERMO INTERO</button>
-  <button id="hide" onclick="togglePanel()">NASCONDI MENU</button>
- </div>
+<div class="row">
+<label class="upload" for="drawing">🎨 CARICA DISEGNO</label>
+<input id="drawing" type="file" accept="image/*">
+</div>
 
- <label>Dimensione disegno</label>
- <input id="scale" type="range" min="1" max="12" step=".1" value="4">
+<div class="row">
+<button onclick="startCamera()">▶ FOTOCAMERA</button>
+<button id="calibrate" onclick="calibrate()">🎯 CALIBRA</button>
+<button id="stop" onclick="freezeTracking()">■ STOP DISEGNO</button>
+<button id="resume" onclick="resumeTracking()">▶ RIPRENDI</button>
+<button onclick="fullscreen()">⛶ SCHERMO INTERO</button>
+<button id="hide" onclick="togglePanel()">NASCONDI MENU</button>
+</div>
 
- <label>Spostamento orizzontale X</label>
- <input id="offsetX" type="range" min="-5" max="5" step=".1" value="0">
+<label>Dimensione disegno</label>
+<input id="scale" type="range" min="1" max="12" step=".1" value="4">
 
- <label>Spostamento verticale Y</label>
- <input id="offsetY" type="range" min="-5" max="5" step=".1" value="0">
+<label>Spostamento orizzontale X</label>
+<input id="offsetX" type="range" min="-5" max="5" step=".1" value="0">
 
- <label>Trasparenza</label>
- <input id="opacity" type="range" min=".1" max="1" step=".05" value=".7">
+<label>Spostamento verticale Y</label>
+<input id="offsetY" type="range" min="-5" max="5" step=".1" value="0">
 
- <label>Rotazione</label>
- <input id="rotation" type="range" min="-180" max="180" value="0">
+<label>Trasparenza</label>
+<input id="opacity" type="range" min=".1" max="1" step=".05" value=".7">
 
- <div class="row">
-  <button onclick="resetSettings()">↺ RESET</button>
- </div>
+<label>Rotazione</label>
+<input id="rotation" type="range" min="-180" max="180" value="0">
 
- <div style="font-size:11px;color:#aaa;text-align:center;margin-top:8px">
-  BLUE MARKER TRACKING • OPEN CV
- </div>
+<label>
+Stabilità prospettiva:
+<span id="stabilityValue">80%</span>
+</label>
+<input id="stability" type="range" min="0" max="95" step="1" value="80">
+
+<div class="row">
+<button onclick="resetSettings()">↺ RESET</button>
+</div>
+
+<div style="font-size:11px;color:#aaa;text-align:center;margin-top:8px">
+BLUE MARKER TRACKING • OPEN CV 4.3
+<br>
+VIDEO FLUIDO • TRACKING 12 FPS • STABILIZZAZIONE
+</div>
 </div>
 
 <script>
+
 const video=document.getElementById("video");
 const canvas=document.getElementById("view");
 const ctx=canvas.getContext("2d");
@@ -98,39 +108,55 @@ let calibrated=false;
 let frozen=false;
 let drawingImage=null;
 let cvObjects={};
+
 let smoothedCorners=null;
-let frozenCorners=null;
+let latestCorners=null;
 let lastMarker=0;
+let lastProcess=0;
+
+const TRACK_INTERVAL=1000/12;
 
 const processingCanvas=document.createElement("canvas");
 const processingCtx=processingCanvas.getContext("2d");
 
+const projectionCanvas=document.createElement("canvas");
+const projectionCtx=projectionCanvas.getContext("2d");
 
-// ATTESA OPENCV
+let lockedSettings=null;
+
+
+// OPEN CV
 
 function checkOpenCV(){
+
  if(typeof cv!=="undefined" &&
     cv.Mat &&
     cv.COLOR_RGBA2RGB!==undefined &&
     cv.COLOR_RGB2HSV!==undefined){
+
   cvReady=true;
   statusText.textContent="✓ OpenCV pronto";
+
  }else{
   setTimeout(checkOpenCV,400);
  }
+
 }
+
 checkOpenCV();
 
 
 // FOTOCAMERA
 
 async function startCamera(){
+
  if(!cvReady){
   statusText.textContent="Attendi OpenCV...";
   return;
  }
 
  try{
+
   stopCamera();
 
   stream=await navigator.mediaDevices.getUserMedia({
@@ -147,6 +173,7 @@ async function startCamera(){
 
   const w=video.videoWidth;
   const h=video.videoHeight;
+
   const ratio=Math.min(1000/w,1000/h,1);
 
   canvas.width=Math.round(w*ratio);
@@ -155,27 +182,40 @@ async function startCamera(){
   processingCanvas.width=canvas.width;
   processingCanvas.height=canvas.height;
 
+  projectionCanvas.width=canvas.width;
+  projectionCanvas.height=canvas.height;
+
   initTracking();
 
   running=true;
   calibrated=false;
   frozen=false;
+  lockedSettings=null;
+
   smoothedCorners=null;
-  frozenCorners=null;
+  latestCorners=null;
   lastMarker=0;
+  lastProcess=0;
+
+  clearProjection();
 
   statusText.textContent="Cerca il quadratino blu...";
+
   processFrame();
 
  }catch(e){
+
   statusText.textContent="Errore fotocamera: "+e.message;
+
  }
+
 }
 
 
 // OPENCV
 
 function initTracking(){
+
  releaseTracking();
 
  cvObjects={
@@ -187,21 +227,28 @@ function initTracking(){
   contours:new cv.MatVector(),
   kernel:cv.Mat.ones(3,3,cv.CV_8U)
  };
+
 }
 
 function releaseTracking(){
+
  for(const key in cvObjects){
+
   if(cvObjects[key] && cvObjects[key].delete){
    cvObjects[key].delete();
   }
+
  }
+
  cvObjects={};
+
 }
 
 
-// CARICAMENTO DISEGNO
+// DISEGNO
 
 document.getElementById("drawing").onchange=e=>{
+
  const file=e.target.files[0];
  if(!file)return;
 
@@ -209,23 +256,31 @@ document.getElementById("drawing").onchange=e=>{
  const url=URL.createObjectURL(file);
 
  img.onload=()=>{
+
   drawingImage=img;
   URL.revokeObjectURL(url);
+  clearProjection();
+
   statusText.textContent="✓ Disegno caricato";
+
  };
 
  img.onerror=()=>{
+
   URL.revokeObjectURL(url);
   statusText.textContent="Errore caricamento immagine";
+
  };
 
  img.src=url;
+
 };
 
 
 // ORDINE ANGOLI
 
 function orderCorners(points){
+
  const cx=points.reduce((s,p)=>s+p.x,0)/4;
  const cy=points.reduce((s,p)=>s+p.y,0)/4;
 
@@ -238,11 +293,14 @@ function orderCorners(points){
  let min=Infinity;
 
  for(let i=0;i<4;i++){
+
   const value=points[i].x+points[i].y;
+
   if(value<min){
    min=value;
    start=i;
   }
+
  }
 
  return [
@@ -251,31 +309,46 @@ function orderCorners(points){
   points[(start+2)%4],
   points[(start+3)%4]
  ];
+
 }
 
 
-// FILTRO STABILIZZAZIONE
+// STABILIZZAZIONE
 
 function smoothMarker(points){
+
+ const stability=Number(
+  document.getElementById("stability").value
+ );
+
+ document.getElementById("stabilityValue").textContent=
+  stability+"%";
+
+ const factor=Math.max(.05,1-stability/100);
+
  if(!smoothedCorners){
+
   smoothedCorners=points.map(p=>({...p}));
   return smoothedCorners;
+
  }
 
- const factor=.22;
-
  smoothedCorners=points.map((p,i)=>({
+
   x:smoothedCorners[i].x*(1-factor)+p.x*factor,
   y:smoothedCorners[i].y*(1-factor)+p.y*factor
+
  }));
 
  return smoothedCorners;
+
 }
 
 
 // RICERCA MARKER BLU
 
 function findBlueMarker(){
+
  const o=cvObjects;
 
  cv.cvtColor(o.src,o.rgb,cv.COLOR_RGBA2RGB);
@@ -292,6 +365,7 @@ function findBlueMarker(){
  );
 
  try{
+
   cv.inRange(o.hsv,low,high,o.mask);
 
   cv.morphologyEx(
@@ -307,6 +381,7 @@ function findBlueMarker(){
   let bestArea=0;
 
   for(let i=0;i<o.contours.size();i++){
+
    const contour=o.contours.get(i);
    const area=cv.contourArea(contour);
 
@@ -323,40 +398,51 @@ function findBlueMarker(){
    );
 
    if(approx.rows===4 && cv.isContourConvex(approx)){
+
     const rect=cv.boundingRect(approx);
     const ratio=rect.width/rect.height;
 
     if(ratio>.65 && ratio<1.45 && area>bestArea){
+
      const pts=[];
 
      for(let j=0;j<4;j++){
+
       pts.push({
        x:approx.data32S[j*2],
        y:approx.data32S[j*2+1]
       });
+
      }
 
      best=orderCorners(pts);
      bestArea=area;
+
     }
+
    }
 
    approx.delete();
    contour.delete();
+
   }
 
   return best;
 
  }finally{
+
   low.delete();
   high.delete();
+
  }
+
 }
 
 
-// CALIBRA
+// CALIBRAZIONE
 
 function calibrate(){
+
  if(!running){
   statusText.textContent="Avvia prima la fotocamera";
   return;
@@ -364,107 +450,84 @@ function calibrate(){
 
  calibrated=true;
  frozen=false;
- frozenCorners=null;
+ lockedSettings=null;
 
  statusText.textContent="Calibrazione attiva: cerca il marker blu";
+
 }
 
 
-// STOP DISEGNO: LA FOTOCAMERA RESTA ATTIVA
+// STOP DISEGNO
 
 function freezeTracking(){
- if(!running || !calibrated || !smoothedCorners){
+
+ if(!running || !calibrated || !latestCorners){
   statusText.textContent="Prima aggancia il marker e calibra";
   return;
  }
 
- frozenCorners=smoothedCorners.map(p=>({...p}));
+ // Blocca le impostazioni del disegno,
+ // NON interrompe il riconoscimento del marker.
+
+ lockedSettings=getSettings();
  frozen=true;
 
- statusText.textContent="Disegno congelato - fotocamera attiva";
+ statusText.textContent="✓ DISEGNO BLOCCATO • TRACKING ATTIVO";
+
 }
 
 
-// RIPRENDI TRACCIAMENTO
+// RIPRENDI
 
 function resumeTracking(){
+
  if(!running)return;
 
  frozen=false;
- frozenCorners=null;
- smoothedCorners=null;
+ lockedSettings=null;
 
- statusText.textContent="Ricerca marker...";
+ statusText.textContent="Tracciamento attivo";
+
 }
 
 
-// CICLO FOTOCAMERA
+// LETTURA IMPOSTAZIONI
 
-function processFrame(){
- if(!running)return;
+function getSettings(){
 
- requestAnimationFrame(processFrame);
+ return {
 
- if(busy || !video.videoWidth)return;
- busy=true;
+  scale:Number(document.getElementById("scale").value),
+  offsetX:Number(document.getElementById("offsetX").value),
+  offsetY:Number(document.getElementById("offsetY").value),
+  rotation:Number(document.getElementById("rotation").value)
 
- try{
-  processingCtx.drawImage(
-   video,0,0,canvas.width,canvas.height
-  );
+ };
 
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(processingCanvas,0,0);
-
-  // Se congelato, la fotocamera continua ma il disegno resta fermo
-  if(frozen){
-   if(frozenCorners)drawMarker(frozenCorners);
-   return;
-  }
-
-  const src=cv.imread(processingCanvas);
-
-  cvObjects.src.delete();
-  cvObjects.src=src;
-
-  let corners=findBlueMarker();
-
-  if(corners){
-   corners=smoothMarker(corners);
-   lastMarker=Date.now();
-
-   if(calibrated){
-    drawMarker(corners);
-    statusText.textContent="✓ MARKER AGGANCIATO";
-   }else{
-    statusText.textContent="Marker trovato - premi CALIBRA";
-   }
-
-  }else if(Date.now()-lastMarker>500){
-   smoothedCorners=null;
-   statusText.textContent="Ricerca quadratino blu...";
-  }else{
-   statusText.textContent="Marker momentaneamente perso";
-  }
-
- }catch(e){
-  console.log(e);
-  statusText.textContent="Errore: "+e.message;
-
- }finally{
-  busy=false;
- }
 }
 
 
-// PROIEZIONE DISEGNO
+// PULIZIA PROIEZIONE
 
-function drawMarker(corners){
+function clearProjection(){
+
+ projectionCtx.clearRect(
+  0,0,projectionCanvas.width,projectionCanvas.height
+ );
+
+}
+
+
+// AGGIORNAMENTO PROSPETTIVA
+
+function updateProjection(corners){
+
  if(!calibrated || !drawingImage)return;
 
  let srcPts,dstPts,H,T,finalH,empty,overlay,warped;
 
  try{
+
   const markerSize=400;
 
   srcPts=cv.matFromArray(
@@ -473,6 +536,7 @@ function drawMarker(corners){
   );
 
   const dstValues=[];
+
   corners.forEach(p=>dstValues.push(p.x,p.y));
 
   dstPts=cv.matFromArray(
@@ -481,33 +545,35 @@ function drawMarker(corners){
 
   H=cv.getPerspectiveTransform(srcPts,dstPts);
 
+  const settings=frozen && lockedSettings ?
+   lockedSettings : getSettings();
+
   const ow=drawingImage.width;
   const oh=drawingImage.height;
 
-  const scale=Number(document.getElementById("scale").value);
-  const ox=Number(document.getElementById("offsetX").value);
-  const oy=Number(document.getElementById("offsetY").value);
-  const angle=Number(document.getElementById("rotation").value)*Math.PI/180;
-
-  const width=markerSize*scale;
+  const width=markerSize*settings.scale;
   const height=width*oh/ow;
 
   const sx=width/ow;
   const sy=height/oh;
 
+  const angle=settings.rotation*Math.PI/180;
+
   const co=Math.cos(angle);
   const si=Math.sin(angle);
 
-  const cx=markerSize/2+ox*markerSize;
-  const cy=markerSize/2+oy*markerSize;
+  const cx=markerSize/2+settings.offsetX*markerSize;
+  const cy=markerSize/2+settings.offsetY*markerSize;
 
   const tx=cx-co*sx*ow/2+si*sy*oh/2;
   const ty=cy-si*sx*ow/2-co*sy*oh/2;
 
   T=cv.matFromArray(3,3,cv.CV_64F,[
+
    co*sx,-si*sy,tx,
    si*sx,co*sy,ty,
    0,0,1
+
   ]);
 
   finalH=new cv.Mat();
@@ -526,103 +592,234 @@ function drawMarker(corners){
    new cv.Scalar(0,0,0,0)
   );
 
-  const temp=document.createElement("canvas");
-  temp.width=canvas.width;
-  temp.height=canvas.height;
-
   const imageData=new ImageData(
    new Uint8ClampedArray(warped.data),
    canvas.width,canvas.height
   );
 
-  temp.getContext("2d").putImageData(imageData,0,0);
+  projectionCtx.clearRect(
+   0,0,projectionCanvas.width,projectionCanvas.height
+  );
 
-  ctx.globalAlpha=Number(document.getElementById("opacity").value);
-  ctx.drawImage(temp,0,0);
-  ctx.globalAlpha=1;
+  projectionCtx.putImageData(imageData,0,0);
 
  }catch(e){
-  console.log("Errore disegno:",e);
-  statusText.textContent="Errore proiezione disegno";
-  ctx.globalAlpha=1;
+
+  console.log("Errore prospettiva:",e);
 
  }finally{
+
   [srcPts,dstPts,H,T,finalH,empty,overlay,warped].forEach(m=>{
+
    if(m && m.delete)m.delete();
+
   });
+
  }
+
+}
+
+
+// CICLO PRINCIPALE
+
+function processFrame(){
+
+ if(!running)return;
+
+ requestAnimationFrame(processFrame);
+
+ if(!video.videoWidth)return;
+
+ // VIDEO AGGIORNATO A OGNI FRAME
+
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+
+ ctx.drawImage(
+  video,0,0,canvas.width,canvas.height
+ );
+
+ // ELABORAZIONE OPEN CV LIMITATA A 12 FPS
+
+ const now=performance.now();
+
+ if(!frozen && !busy && now-lastProcess>=TRACK_INTERVAL){
+
+  busy=true;
+  lastProcess=now;
+
+  try{
+
+   processingCtx.drawImage(
+    video,0,0,canvas.width,canvas.height
+   );
+
+   const src=cv.imread(processingCanvas);
+
+   cvObjects.src.delete();
+   cvObjects.src=src;
+
+   const corners=findBlueMarker();
+
+   if(corners){
+
+    latestCorners=smoothMarker(corners);
+    lastMarker=Date.now();
+
+    if(calibrated){
+
+     updateProjection(latestCorners);
+
+     statusText.textContent=frozen ?
+      "✓ DISEGNO BLOCCATO • TRACKING ATTIVO" :
+      "✓ MARKER AGGANCIATO";
+
+    }else{
+
+     statusText.textContent="Marker trovato - premi CALIBRA";
+
+    }
+
+   }else if(Date.now()-lastMarker>700){
+
+    latestCorners=null;
+    smoothedCorners=null;
+
+    if(!frozen){
+     clearProjection();
+    }
+
+    statusText.textContent="Ricerca quadratino blu...";
+
+   }
+
+  }catch(e){
+
+   console.log(e);
+   statusText.textContent="Errore: "+e.message;
+
+  }finally{
+
+   busy=false;
+
+  }
+
+ }
+
+ // PROIEZIONE COMPOSITA SU OGNI FRAME VIDEO
+
+ if(calibrated && drawingImage){
+
+  ctx.globalAlpha=Number(
+   document.getElementById("opacity").value
+  );
+
+  ctx.drawImage(projectionCanvas,0,0);
+
+  ctx.globalAlpha=1;
+
+ }
+
 }
 
 
 // STOP COMPLETO FOTOCAMERA
 
 function stopCamera(){
+
  running=false;
  calibrated=false;
  frozen=false;
+
  smoothedCorners=null;
- frozenCorners=null;
+ latestCorners=null;
+ lockedSettings=null;
  lastMarker=0;
 
  if(stream){
+
   stream.getTracks().forEach(t=>t.stop());
   stream=null;
+
  }
 
  video.srcObject=null;
+
  releaseTracking();
+ clearProjection();
 
  statusText.textContent="Fotocamera arrestata";
+
 }
 
 
 // RESET
 
 function resetSettings(){
+
  document.getElementById("scale").value=4;
  document.getElementById("offsetX").value=0;
  document.getElementById("offsetY").value=0;
  document.getElementById("opacity").value=.7;
  document.getElementById("rotation").value=0;
+ document.getElementById("stability").value=80;
+
+ document.getElementById("stabilityValue").textContent="80%";
+
+ if(frozen){
+  lockedSettings=getSettings();
+ }
+
 }
 
 
 // SCHERMO INTERO
 
 async function fullscreen(){
+
  document.body.classList.add("immersive");
 
  try{
+
   if(!document.fullscreenElement){
    await document.documentElement.requestFullscreen();
   }
+
  }catch(e){
+
   statusText.textContent="Modalità immersiva attiva";
+
  }
+
 }
 
 function exitImmersive(){
+
  document.body.classList.remove("immersive");
 
  if(document.fullscreenElement){
   document.exitFullscreen().catch(()=>{});
  }
+
 }
 
 document.addEventListener("fullscreenchange",()=>{
+
  if(!document.fullscreenElement){
   document.body.classList.remove("immersive");
  }
+
 });
 
 
-// NASCONDI / MOSTRA PANNELLO
+// MENU
 
 function togglePanel(){
+
  const panel=document.getElementById("panel");
 
  panel.style.display=
   panel.style.display==="none"?"block":"none";
+
 }
 
 window.addEventListener("beforeunload",stopCamera);

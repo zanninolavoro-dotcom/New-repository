@@ -3,262 +3,438 @@
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>AR-Traccia 2.0</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>AR-Traccia 3.0</title>
 
-<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
-<script src="https://raw.githack.com/AR-js-org/AR.js/3.4.7/three.js/build/ar-threex.js"></script>
-<script src="https://raw.githack.com/AR-js-org/AR.js/3.4.7/aframe/build/aframe-ar.js"></script>
+<script async src="https://docs.opencv.org/4.x/opencv.js"></script>
 
 <style>
 *{box-sizing:border-box}
 body{
- margin:0;
- background:#000;
- color:white;
- font-family:Arial,sans-serif;
- overflow:hidden;
+ margin:0;background:#000;color:white;
+ font-family:Arial,sans-serif;overflow:hidden;
 }
-a-scene{
- position:fixed!important;
- inset:0;
- width:100%;
- height:100%;
- z-index:1;
+#screen{
+ position:fixed;inset:0;background:#000;
+}
+video{display:none}
+canvas#view{
+ width:100%;height:100%;
+ object-fit:contain;
 }
 header{
- position:fixed;
- top:0;
- left:0;
- width:100%;
- padding:12px;
- text-align:center;
- background:#111c;
- z-index:5;
+ position:fixed;top:0;width:100%;
+ background:#111c;padding:10px;
+ text-align:center;z-index:5;
 }
 h2{margin:0;color:#7de5ff}
+#status{font-size:12px;margin-top:5px}
 #panel{
- position:fixed;
- bottom:0;
- left:0;
- width:100%;
- padding:12px;
- background:#111e;
- z-index:10;
- max-height:48vh;
- overflow-y:auto;
+ position:fixed;bottom:0;left:0;width:100%;
+ max-height:45vh;overflow-y:auto;
+ background:#111e;padding:12px;z-index:10;
 }
 button,.upload{
- background:#17647b;
- color:white;
- border:0;
- border-radius:8px;
- padding:11px;
- margin:3px;
- font-size:14px;
+ background:#17647b;color:white;border:0;
+ padding:11px;border-radius:8px;
+ margin:3px;font-size:13px;
 }
+input[type=file]{display:none}
 input[type=range]{width:100%}
-label{
- display:block;
- font-size:13px;
- margin-top:8px;
-}
-.row{
- display:flex;
- flex-wrap:wrap;
- justify-content:center;
-}
-#status{
- color:#7de5ff;
- font-size:13px;
- text-align:center;
- margin:5px;
-}
-#file{display:none}
+label{display:block;font-size:13px;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;justify-content:center}
+#hide{background:#444}
 </style>
 </head>
 
 <body>
 
+<div id="screen">
+ <video id="video" autoplay muted playsinline></video>
+ <canvas id="view"></canvas>
+</div>
+
 <header>
-<h2>AR-TRACCIA 2.0</h2>
-<div id="status">In attesa del riferimento...</div>
+ <h2>AR-TRACCIA 3.0</h2>
+ <div id="status">Attendo OpenCV...</div>
 </header>
-
-<a-scene
- embedded
- vr-mode-ui="enabled:false"
- renderer="alpha:true; antialias:true"
- arjs="sourceType:webcam; debugUIEnabled:false; trackingMethod:best;">
-
- <a-assets>
- </a-assets>
-
- <a-marker
- id="marker"
- preset="hiro"
- emitevents="true"
- smooth="true"
- smoothCount="5"
- smoothTolerance=".01"
- smoothThreshold="2">
-
-   <a-image
-    id="overlay"
-    position="0 0.75 0.03"
-    rotation="0 0 0"
-    width="0.7"
-    height="0.5"
-    visible="false"
-    material="transparent:true; opacity:0.65; side:double">
-   </a-image>
-
- </a-marker>
-
- <a-entity camera></a-entity>
-</a-scene>
 
 <div id="panel">
 
  <div class="row">
-  <label class="upload" for="file">📁 CARICA DISEGNO</label>
-  <input id="file" type="file" accept="image/*">
-  <button onclick="fullscreen()">⛶ TUTTO SCHERMO</button>
+  <label class="upload" for="reference">
+   📷 IMMAGINE RIFERIMENTO
+  </label>
+  <input id="reference" type="file" accept="image/*">
+
+  <label class="upload" for="drawing">
+   🎨 CARICA DISEGNO
+  </label>
+  <input id="drawing" type="file" accept="image/*">
  </div>
 
- <label>Dimensione</label>
- <input id="scale" type="range" min="0.1" max="3" step="0.05" value="1">
+ <label>Dimensione disegno</label>
+ <input id="scale" type="range" min="0.3" max="2" step="0.05" value="1">
 
  <label>Trasparenza</label>
- <input id="opacity" type="range" min="0.05" max="1" step="0.05" value="0.65">
-
- <label>Spostamento orizzontale</label>
- <input id="x" type="range" min="-2" max="2" step="0.02" value="0">
-
- <label>Spostamento verticale</label>
- <input id="y" type="range" min="-1" max="3" step="0.02" value="0">
+ <input id="opacity" type="range" min="0.1" max="1" step="0.05" value="0.7">
 
  <label>Rotazione</label>
  <input id="rotation" type="range" min="-180" max="180" value="0">
 
  <div class="row">
-  <button onclick="lockImage()">🔒 BLOCCA IMMAGINE</button>
-  <button onclick="resetImage()">↺ RESET</button>
-  <button onclick="document.getElementById('panel').style.display='none'">NASCONDI MENU</button>
+  <button onclick="startCamera()">▶ AVVIA FOTOCAMERA</button>
+  <button onclick="fullscreen()">⛶ TUTTO SCHERMO</button>
+  <button onclick="stopCamera()">■ STOP</button>
+  <button id="hide" onclick="togglePanel()">NASCONDI MENU</button>
  </div>
 
  <div class="row">
-  <button onclick="document.getElementById('panel').style.display='block'">MOSTRA MENU</button>
+  <button onclick="resetSettings()">↺ RESET</button>
  </div>
 
 </div>
 
 <script>
-const marker = document.getElementById("marker");
-const overlay = document.getElementById("overlay");
-const statusText = document.getElementById("status");
+const video=document.getElementById("video");
+const canvas=document.getElementById("view");
+const ctx=canvas.getContext("2d");
+const statusText=document.getElementById("status");
 
-let locked = false;
-let imageWidth = 0.7;
-let imageHeight = 0.5;
-let imageURL = null;
+let stream=null;
+let cvReady=false;
+let running=false;
+let busy=false;
 
-marker.addEventListener("markerFound",()=>{
- statusText.textContent="✓ RIFERIMENTO AGGANCIATO";
-});
+let referenceImage=null;
+let drawingImage=null;
 
-marker.addEventListener("markerLost",()=>{
- statusText.textContent="Riferimento perso: cerca nuovamente il marker";
-});
+let orb=null;
+let matcher=null;
+let refKeypoints=null;
+let refDescriptors=null;
 
-document.getElementById("file").addEventListener("change",e=>{
+let frame=null;
+let gray=null;
+let keypoints=null;
+let descriptors=null;
+let matches=null;
+let homography=null;
+let warped=null;
+let mask=null;
+
+let processingCanvas=document.createElement("canvas");
+let processingCtx=processingCanvas.getContext("2d");
+
+function checkOpenCV(){
+ if(typeof cv!=="undefined" && cv.Mat){
+  cv.onRuntimeInitialized=()=>{
+   cvReady=true;
+   statusText.textContent="✓ OpenCV pronto";
+  };
+  if(cv.Mat){
+   cvReady=true;
+   statusText.textContent="✓ OpenCV pronto";
+  }
+ }else{
+  setTimeout(checkOpenCV,500);
+ }
+}
+checkOpenCV();
+
+async function startCamera(){
+ if(!cvReady){
+  statusText.textContent="Attendi caricamento OpenCV...";
+  return;
+ }
+
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:false,
+   video:{
+    facingMode:"environment",
+    width:{ideal:800},
+    height:{ideal:600}
+   }
+  });
+
+  video.srcObject=stream;
+  await video.play();
+
+  const w=video.videoWidth;
+  const h=video.videoHeight;
+
+  const ratio=Math.min(800/w,800/h,1);
+  canvas.width=Math.round(w*ratio);
+  canvas.height=Math.round(h*ratio);
+
+  processingCanvas.width=canvas.width;
+  processingCanvas.height=canvas.height;
+
+  initTracking();
+  running=true;
+  processFrame();
+
+ }catch(e){
+  statusText.textContent="Errore fotocamera: "+e.message;
+ }
+}
+
+function initTracking(){
+ orb=new cv.ORB(1200);
+ matcher=new cv.BFMatcher(cv.NORM_HAMMING,false);
+
+ frame=new cv.Mat();
+ gray=new cv.Mat();
+ keypoints=new cv.KeyPointVector();
+ descriptors=new cv.Mat();
+
+ matches=new cv.DMatchVectorVector();
+ homography=new cv.Mat();
+ warped=new cv.Mat();
+ mask=new cv.Mat();
+}
+
+document.getElementById("reference").onchange=e=>{
  const file=e.target.files[0];
  if(!file)return;
 
- if(imageURL)URL.revokeObjectURL(imageURL);
- imageURL=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{
+  referenceImage=img;
+  prepareReference();
+ };
+ img.src=URL.createObjectURL(file);
+};
+
+document.getElementById("drawing").onchange=e=>{
+ const file=e.target.files[0];
+ if(!file)return;
 
  const img=new Image();
  img.onload=()=>{
-   imageWidth=0.7;
-   imageHeight=0.7*(img.height/img.width);
-
-   overlay.setAttribute("src",imageURL);
-   overlay.setAttribute("width",imageWidth);
-   overlay.setAttribute("height",imageHeight);
-   overlay.setAttribute("visible",true);
-
-   resetImage();
+  drawingImage=img;
+  statusText.textContent="Disegno caricato";
  };
- img.src=imageURL;
-});
+ img.src=URL.createObjectURL(file);
+};
 
-function updateImage(){
- if(locked)return;
+function prepareReference(){
+ if(!referenceImage || !cvReady)return;
+
+ if(refKeypoints)refKeypoints.delete();
+ if(refDescriptors)refDescriptors.delete();
+
+ const temp=document.createElement("canvas");
+ const ratio=Math.min(1000/referenceImage.width,
+                     1000/referenceImage.height,1);
+
+ temp.width=Math.round(referenceImage.width*ratio);
+ temp.height=Math.round(referenceImage.height*ratio);
+
+ const c=temp.getContext("2d");
+ c.drawImage(referenceImage,0,0,temp.width,temp.height);
+
+ const mat=cv.imread(temp);
+ const g=new cv.Mat();
+
+ cv.cvtColor(mat,g,cv.COLOR_RGBA2GRAY);
+
+ refKeypoints=new cv.KeyPointVector();
+ refDescriptors=new cv.Mat();
+
+ orb.detectAndCompute(g,new cv.Mat(),refKeypoints,refDescriptors);
+
+ window.refWidth=temp.width;
+ window.refHeight=temp.height;
+
+ mat.delete();
+ g.delete();
+
+ statusText.textContent=
+ "✓ Riferimento analizzato: "+refKeypoints.size()+" punti";
+}
+
+function processFrame(){
+ if(!running)return;
+ requestAnimationFrame(processFrame);
+
+ if(busy || !video.videoWidth)return;
+ busy=true;
+
+ try{
+  processingCtx.drawImage(video,0,0,canvas.width,canvas.height);
+
+  if(!referenceImage || !drawingImage ||
+     !refDescriptors || refDescriptors.empty()){
+   ctx.drawImage(processingCanvas,0,0);
+   return;
+  }
+
+  const src=cv.imread(processingCanvas);
+
+  cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+  orb.detectAndCompute(gray,new cv.Mat(),keypoints,descriptors);
+
+  if(!descriptors.empty()){
+   matcher.knnMatch(
+    refDescriptors,descriptors,matches,2
+   );
+
+   let good=[];
+   let srcPts=[];
+   let dstPts=[];
+
+   for(let i=0;i<matches.size();i++){
+    const pair=matches.get(i);
+    if(pair.size()>=2){
+     const a=pair.get(0);
+     const b=pair.get(1);
+
+     if(a.distance<0.72*b.distance){
+      good.push(a);
+      const p1=refKeypoints.get(a.queryIdx).pt;
+      const p2=keypoints.get(a.trainIdx).pt;
+
+      srcPts.push(p1.x,p1.y);
+      dstPts.push(p2.x,d2=p2.y);
+     }
+    }
+   }
+
+   if(good.length>=12){
+    const srcMat=cv.matFromArray(
+     good.length,1,cv.CV_32FC2,srcPts
+    );
+    const dstMat=cv.matFromArray(
+     good.length,1,cv.CV_32FC2,dstPts
+    );
+
+    const H=cv.findHomography(
+     srcMat,dstMat,cv.RANSAC,4,mask
+    );
+
+    if(!H.empty()){
+     drawOverlay(H);
+     statusText.textContent=
+      "✓ RIFERIMENTO AGGANCIATO ("+good.length+")";
+    }else{
+     ctx.drawImage(processingCanvas,0,0);
+     statusText.textContent="Ricerca riferimento...";
+    }
+
+    H.delete();
+    srcMat.delete();
+    dstMat.delete();
+
+   }else{
+    ctx.drawImage(processingCanvas,0,0);
+    statusText.textContent="Ricerca riferimento...";
+   }
+  }else{
+   ctx.drawImage(processingCanvas,0,0);
+   statusText.textContent="Ricerca riferimento...";
+  }
+
+  src.delete();
+
+ }catch(e){
+  console.log(e);
+ }finally{
+  busy=false;
+ }
+}
+
+function drawOverlay(H){
+ const ow=drawingImage.width;
+ const oh=drawingImage.height;
+ const rw=window.refWidth;
+ const rh=window.refHeight;
 
  const s=Number(document.getElementById("scale").value);
+ const angle=Number(document.getElementById("rotation").value)
+             *Math.PI/180;
 
- overlay.setAttribute("width",imageWidth*s);
- overlay.setAttribute("height",imageHeight*s);
+ const sx=rw/ow*s;
+ const sy=rh/oh*s;
 
- overlay.setAttribute("position",{
-   x:Number(document.getElementById("x").value),
-   y:0.75+Number(document.getElementById("y").value),
-   z:0.03
- });
+ const co=Math.cos(angle);
+ const si=Math.sin(angle);
 
- overlay.setAttribute("rotation",{
-   x:0,
-   y:0,
-   z:Number(document.getElementById("rotation").value)
- });
+ const tx=rw/2-co*sx*ow/2+si*sy*oh/2;
+ const ty=rh/2-si*sx*ow/2-co*sy*oh/2;
 
- overlay.setAttribute("material","opacity",
-   Number(document.getElementById("opacity").value));
+ const T=cv.matFromArray(3,3,cv.CV_64F,[
+  co*sx,-si*sy,tx,
+  si*sx,co*sy,ty,
+  0,0,1
+ ]);
+
+ const finalH=new cv.Mat();
+ cv.gemm(H,T,1,new cv.Mat(),0,finalH);
+
+ const overlayMat=cv.imread(drawingImage);
+ const size=new cv.Size(canvas.width,canvas.height);
+
+ cv.warpPerspective(
+  overlayMat,warped,finalH,size,
+  cv.INTER_LINEAR,
+  cv.BORDER_CONSTANT,
+  new cv.Scalar(0,0,0,0)
+ );
+
+ ctx.drawImage(processingCanvas,0,0);
+
+ const temp=document.createElement("canvas");
+ temp.width=canvas.width;
+ temp.height=canvas.height;
+
+ const imageData=new ImageData(
+  new Uint8ClampedArray(warped.data),
+  canvas.width,canvas.height
+ );
+
+ temp.getContext("2d").putImageData(imageData,0,0);
+
+ ctx.globalAlpha=Number(
+  document.getElementById("opacity").value
+ );
+ ctx.drawImage(temp,0,0);
+ ctx.globalAlpha=1;
+
+ overlayMat.delete();
+ T.delete();
+ finalH.delete();
 }
 
-["scale","opacity","x","y","rotation"].forEach(id=>{
- document.getElementById(id).addEventListener("input",updateImage);
-});
+function stopCamera(){
+ running=false;
 
-function lockImage(){
- locked=!locked;
-
- document.querySelectorAll('#panel input[type="range"]').forEach(el=>{
-  el.disabled=locked;
- });
-
- statusText.textContent=locked?
- "🔒 IMMAGINE BLOCCATA - TRACCIAMENTO ATTIVO":
- "REGOLAZIONE IMMAGINE";
+ if(stream){
+  stream.getTracks().forEach(t=>t.stop());
+  stream=null;
+ }
+ video.srcObject=null;
+ statusText.textContent="Fotocamera arrestata";
 }
 
-function resetImage(){
- locked=false;
-
- document.querySelectorAll('#panel input[type="range"]').forEach(el=>{
-  el.disabled=false;
- });
-
+function resetSettings(){
  document.getElementById("scale").value=1;
- document.getElementById("opacity").value=.65;
- document.getElementById("x").value=0;
- document.getElementById("y").value=0;
+ document.getElementById("opacity").value=.7;
  document.getElementById("rotation").value=0;
-
- updateImage();
 }
 
 function fullscreen(){
  const el=document.documentElement;
-
- if(el.requestFullscreen){
-  el.requestFullscreen();
- }else if(el.webkitRequestFullscreen){
-  el.webkitRequestFullscreen();
- }
+ if(el.requestFullscreen)el.requestFullscreen();
 }
-</script>
 
+function togglePanel(){
+ const p=document.getElementById("panel");
+ p.style.display=p.style.display==="none"?"block":"none";
+}
+
+window.addEventListener("beforeunload",stopCamera);
+</script>
 </body>
 </html>

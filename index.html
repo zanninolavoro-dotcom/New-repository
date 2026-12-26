@@ -239,7 +239,7 @@ function findBlueMarker(){
  const o=cvObjects;
 
  cv.cvtColor(o.src,o.hsv,cv.COLOR_RGBA2RGB);
-cv.cvtColor(o.hsv,o.hsv,cv.COLOR_RGB2HSV);;
+cv.cvtColor(o.hsv,o.hsv,cv.COLOR_RGB2HSV);
 
  // Intervallo blu: regolabile per diverse tonalità di nastro
  const low=new cv.Mat(

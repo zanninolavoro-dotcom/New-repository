@@ -1,0 +1,114 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR-Traccia</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#111;color:white;
+  font-family:Arial,sans-serif;text-align:center
+}
+header{padding:14px;background:#202020}
+h2{margin:0;color:#7de5ff}
+#stage{
+  position:relative;width:100%;height:62vh;
+  background:#222;overflow:hidden
+}
+video,#drawing{
+  position:absolute;width:100%;height:100%;
+  object-fit:contain;inset:0
+}
+#drawing{
+  object-fit:contain;pointer-events:none;
+  opacity:.65;transform-origin:center
+}
+.controls{padding:14px}
+button,label{
+  display:inline-block;padding:12px;
+  margin:5px;border:0;border-radius:8px;
+  background:#167b91;color:white;font-size:15px
+}
+input[type=range]{width:90%;margin:12px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header><h2>AR-TRACCIA</h2>
+<p>Disegna sul mondo reale</p></header>
+
+<div id="stage">
+<video id="camera" autoplay playsinline></video>
+<img id="drawing">
+</div>
+
+<div class="controls">
+<label for="file">Carica disegno</label>
+<input id="file" type="file" accept="image/*">
+
+<br>
+<button onclick="startCamera()">Apri fotocamera</button>
+<button onclick="flip()">Ruota immagine</button>
+
+<p>Dimensione</p>
+<input id="scale" type="range"
+min="30" max="200" value="100">
+
+<p>Trasparenza</p>
+<input id="opacity" type="range"
+min="10" max="100" value="65">
+
+<p>Posizione orizzontale</p>
+<input id="x" type="range"
+min="-100" max="100" value="0">
+
+<p>Posizione verticale</p>
+<input id="y" type="range"
+min="-100" max="100" value="0">
+</div>
+
+<script>
+const video=document.getElementById('camera');
+const drawing=document.getElementById('drawing');
+
+async function startCamera(){
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:"environment"},
+   audio:false
+  });
+  video.srcObject=stream;
+ }catch(e){
+  alert("Fotocamera non disponibile. Controlla i permessi.");
+ }
+}
+
+document.getElementById('file').onchange=e=>{
+ const file=e.target.files[0];
+ if(file) drawing.src=URL.createObjectURL(file);
+};
+
+function update(){
+ const s=document.getElementById('scale').value;
+ const o=document.getElementById('opacity').value/100;
+ const x=document.getElementById('x').value;
+ const y=document.getElementById('y').value;
+ drawing.style.opacity=o;
+ drawing.style.transform=
+ `translate(${x}%,${y}%) scale(${s/100})`;
+}
+
+['scale','opacity','x','y'].forEach(id=>{
+ document.getElementById(id).addEventListener('input',update);
+});
+
+let rotated=false;
+function flip(){
+ rotated=!rotated;
+ drawing.style.transform += rotated?' rotate(180deg)':'';
+}
+</script>
+</body>
+</html>
